@@ -1,0 +1,64 @@
+name: Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test app
+        run: node tests/core.cjs
+      - name: Build and verify signed APK
+        env:
+          SIGNING_BUNDLE: ${{ secrets.PARATAKIP_SIGNING_BUNDLE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import os,base64,pathlib,re,unicodedata
+          raw=''.join(c for c in os.environ['SIGNING_BUNDLE'] if not c.isspace() and unicodedata.category(c)!='Cf')
+          password,sep,key=raw.partition(':')
+          if not sep or not re.fullmatch(r'[0-9a-f]{48}',password):
+              raise SystemExit('Add the complete PARATAKIP_SIGNING_BUNDLE repository secret.')
+          try:
+              decoded=base64.b64decode(key,validate=True)
+          except ValueError:
+              raise SystemExit('Invalid signing bundle. Copy the full secret file.')
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          (root/'paratakip.p12').write_bytes(decoded)
+          (root/'paratakip-password').write_text(password)
+          PY
+          export PARATAKIP_KEYSTORE="$RUNNER_TEMP/paratakip.p12"
+          export PARATAKIP_STORE_PASSWORD="$(cat "$RUNNER_TEMP/paratakip-password")"
+          echo "::add-mask::$PARATAKIP_STORE_PASSWORD"
+          rm -f "$RUNNER_TEMP/paratakip-password"
+          trap 'rm -f "$PARATAKIP_KEYSTORE"' EXIT
+          expected=ea18301e016962d895e2a1266f34eed305d1fae2131cad1741d0f51a7de59eb4
+          restored=$(keytool -exportcert -keystore "$PARATAKIP_KEYSTORE" -storepass:env PARATAKIP_STORE_PASSWORD -alias paratakip | sha256sum | cut -d' ' -f1)
+          test "$expected" = "$restored"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          gradle --no-daemon :app:assembleDebug
+          result=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
+          actual=$(printf '%s\n' "$result" | awk -F': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}')
+          count=$(printf '%s\n' "$result" | grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:')
+          test "$expected" = "$actual" && test "$count" = 1
+          echo "Final APK certificate verified."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParaTakip-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+def key = System.getenv('PARATAKIP_KEYSTORE')
+if (System.getenv('CI') == 'true' && (!key || !file(key).isFile())) throw new GradleException('Persistent signing key required')
+android {
+ namespace 'com.personal.paratakip'
+ compileSdk 35
+ defaultConfig { applicationId 'com.personal.paratakip'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+ signingConfigs {
+  if (key) { persistent { storeFile file(key); storeType 'PKCS12'; storePassword System.getenv('PARATAKIP_STORE_PASSWORD'); keyAlias 'paratakip'; keyPassword System.getenv('PARATAKIP_STORE_PASSWORD') } }
+ }
+ buildTypes { debug { if (key) signingConfig signingConfigs.persistent } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
