@@ -1,4 +1,22 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');const h=fs.readFileSync('app/src/main/assets/index.html','utf8'),js=h.match(/<script>([\s\S]*?)<\/script>/)[1];new Function(js);const context=vm.createContext({Intl,Date,localStorage:{getItem:()=>null,setItem:()=>{}},document:{getElementById:()=>({})}});vm.runInContext(js.slice(0,js.indexOf('function el(')),context);const run=x=>vm.runInContext(x,context);
 assert.equal(run('parseAmount("1.234,56")'),123456);assert.equal(run('parseAmount("12,05")'),1205);assert.equal(run('parseAmount("12.05")'),1205);assert.equal(run('parseAmount("0",true)'),0);assert.equal(run('parseAmount("-1")'),null);assert.equal(run('parseAmount("1,234")'),null);assert.equal(run('validDate("2026-02-30")'),false);assert.equal(run('moveMonth("2026-12",1)'), '2027-01');
-run(`d.entries=[{id:'a',kind:'expense',amount:123456,cat:'c0',date:'2026-12-01',note:''},{id:'b',kind:'expense',amount:1000,cat:'c1',date:'2026-11-30'},{id:'c',kind:'income',amount:200000,cat:'salary',date:'2026-12-01'}];setBudget('2026-12','c0',150000)`);
+run(`d.periodDay=1;d.entries=[{id:'a',kind:'expense',amount:123456,cat:'c0',date:'2026-12-01',note:''},{id:'b',kind:'expense',amount:1000,cat:'c1',date:'2026-11-30'},{id:'c',kind:'income',amount:200000,cat:'salary',date:'2026-12-01'}];setBudget('2026-12','c0',150000)`);
 assert.equal(run('monthly("2026-12").spent'),123456);assert.equal(run('monthly("2026-12").income'),200000);assert.equal(run('monthly("2026-12").by.get("c0")'),123456);assert.equal(run('monthly("2026-11").spent'),1000);assert.equal(run('validate(JSON.parse(JSON.stringify(d))).budgets["2026-12"].c0'),150000);assert.throws(()=>run('validate({...d,entries:[...d.entries,d.entries[0]]})'));console.log('PASS: currency parsing, integer cents, dates, monthly totals, category budgets, JSON validation.');
+
+assert.equal(run('defaults().periodDay'),15);
+assert.equal(run('validate({...d,periodDay:99}).periodDay'),15);
+run('d.periodDay=15');
+assert.equal(run('periodOf("2026-12-14")'),'2026-11');
+assert.equal(run('periodOf("2026-12-15")'),'2026-12');
+assert.equal(run('periodEnd("2026-12")'),'2027-01-14');
+assert.equal(run('monthly("2026-11").spent'),124456);
+assert.equal(run('monthly("2026-11").income'),200000);
+assert.equal(run('monthly("2026-12").spent'),0);
+assert.equal(run('validate(JSON.parse(JSON.stringify(d))).periodDay'),15);
+run('d.periodDay=31');
+assert.equal(run('periodStart("2027-02")'),'2027-02-28');
+assert.equal(run('periodStart("2028-02")'),'2028-02-29');
+assert.equal(run('periodEnd("2027-01")'),'2027-02-27');
+assert.equal(run('periodOf("2027-02-28")'),'2027-02');
+assert.equal(run('periodOf("2027-03-01")'),'2027-02');
+console.log('PASS: custom billing periods, year boundary, leap year, short months and monthly aggregation.');
